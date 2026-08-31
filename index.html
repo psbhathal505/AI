@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Student Portal Update</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 40px; background: #f4f7f6; }
+    .card { background: white; padding: 25px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); max-width: 500px; margin: auto; }
+    .form-group { margin-bottom: 16px; }
+    label { display: block; font-weight: bold; margin-bottom: 6px; font-size: 14px; }
+    .required { color: #d93025; }
+    select, input { width: 100%; padding: 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }
+    select:focus, input:focus { border-color: #007bff; outline: none; }
+    .error-msg { color: #d93025; font-size: 12px; margin-top: 4px; display: none; }
+    button.btn-primary { background: #007bff; color: white; border: none; padding: 12px; width: 100%; cursor: pointer; border-radius: 4px; font-size: 16px; font-weight: bold; margin-top: 10px; }
+    button.btn-primary:hover { background: #0056b3; }
+    button.btn-primary:disabled { background: #ccc; cursor: not-allowed; }
+    #statusMsg { margin-top: 15px; font-weight: bold; text-align: center; }
+
+    /* Flash Message / Modal Dialog */
+    .flash-overlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 1000;
+      justify-content: center;
+      align-items: center;
+    }
+    .flash-box {
+      background: white;
+      padding: 30px;
+      border-radius: 8px;
+      text-align: center;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+      max-width: 400px;
+      width: 90%;
+      animation: fadeIn 0.25s ease-out;
+    }
+    .flash-box h3 {
+      color: #28a745;
+      margin-top: 0;
+      font-size: 20px;
+    }
+    .flash-box p {
+      font-size: 15px;
+      color: #333;
+      margin: 15px 0 25px 0;
+    }
+    .btn-group {
+      display: flex;
+      gap: 15px;
+      justify-content: center;
+    }
+    .btn-yes {
+      background: #28a745;
+      color: white;
+      border: none;
+      padding: 10px 28px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 15px;
+      font-weight: bold;
+    }
+    .btn-yes:hover { background: #218838; }
+    .btn-no {
+      background: #6c757d;
+      color: white;
+      border: none;
+      padding: 10px 28px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 15px;
+      font-weight: bold;
+    }
+    .btn-no:hover { background: #5a6268; }
+
+    @keyframes fadeIn {
+      from { transform: scale(0.9); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <h2>Student Record Update Form</h2>
+  
+  <div class="form-group">
+    <label>Select Class <span class="required">*</span></label>
+    <select id="classSelect" onchange="filterSections()"><option value="">-- Choose Class --</option></select>
+  </div>
+  
+  <div class="form-group">
+    <label>Select Section <span class="required">*</span></label>
+    <select id="sectionSelect" onchange="filterStudents()"><option value="">-- Choose Section --</option></select>
+  </div>
+
+  <div class="form-group">
+    <label>Select Student <span class="required">*</span></label>
+    <select id="studentSelect" onchange="loadStudentDetails()"><option value="">-- Choose Student --</option></select>
+  </div>
+
+  <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
+
+  <div class="form-group">
+    <label>Roll Number <span class="required">*</span></label>
+    <input type="number" id="rollNo" min="1" placeholder="Enter roll number (greater than 0)">
+    <div id="rollError" class="error-msg">Roll number must be a valid positive number greater than 0.</div>
+  </div>
+
+  <div class="form-group">
+    <label>Mobile Number <span class="required">*</span></label>
+    <input type="tel" id="mobileInput" maxlength="10" placeholder="10-digit mobile number (e.g. 9876543210)">
+    <div id="mobileError" class="error-msg">Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9.</div>
+  </div>
+
+  <div class="form-group">
+    <label>Email ID <span class="required">*</span></label>
+    <input type="email" id="emailInput" placeholder="Enter valid email (e.g. name@gmail.com)">
+    <div id="emailError" class="error-msg">Enter a valid email address with a valid domain.</div>
+  </div>
+
+  <button id="updateBtn" class="btn-primary" onclick="submitUpdate()">Update Database</button>
+  <div id="statusMsg"></div>
+</div>
+
+<!-- Flash Message Modal -->
+<div class="flash-overlay" id="flashModal">
+  <div class="flash-box">
+    <h3>Data Updated Successfully!</h3>
+    <p>Do you want to add more records?</p>
+    <div class="btn-group">
+      <button class="btn-yes" onclick="handleYes()">Yes</button>
+      <button class="btn-no" onclick="handleNo()">No</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz7N0pEFKOM10Dxo2DJ9dX9-PDKEg-zJkXxfcaqGx6B0OsBgCcI9ZsSVCrRGW4AwXo/exec";
+  
+  let studentDataCache = [];
+  let currentStudent = null;
+
+  window.addEventListener('DOMContentLoaded', async () => {
+    try {
+      const res = await fetch(SCRIPT_URL, { method: 'GET', redirect: 'follow' });
+      if (!res.ok) throw new Error(`HTTP Error: ${res.status}`);
+      
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+
+      studentDataCache = data;
+      populateDropdowns();
+    } catch (e) {
+      console.error("Fetch Error:", e);
+      alert(`Failed to load student database: ${e.message}`);
+    }
+  });
+
+  function populateDropdowns() {
+    const classes = [...new Set(studentDataCache.map(s => s.class).filter(Boolean))];
+    const classSel = document.getElementById('classSelect');
+    classSel.innerHTML = '<option value="">-- Choose Class --</option>';
+    classes.forEach(c => classSel.innerHTML += `<option value="${c}">${c}</option>`);
+  }
+
+  function filterSections() {
+    const cls = document.getElementById('classSelect').value;
+    const sections = [...new Set(studentDataCache.filter(s => String(s.class) === cls).map(s => s.section).filter(Boolean))];
+    const secSel = document.getElementById('sectionSelect');
+    secSel.innerHTML = '<option value="">-- Choose Section --</option>';
+    sections.forEach(sec => secSel.innerHTML += `<option value="${sec}">${sec}</option>`);
+    
+    document.getElementById('studentSelect').innerHTML = '<option value="">-- Choose Student --</option>';
+    clearFormFields();
+  }
+
+  function filterStudents() {
+    const cls = document.getElementById('classSelect').value;
+    const sec = document.getElementById('sectionSelect').value;
+    const filtered = studentDataCache.filter(s => String(s.class) === cls && String(s.section) === sec);
+    const studSel = document.getElementById('studentSelect');
+    studSel.innerHTML = '<option value="">-- Choose Student --</option>';
+    filtered.forEach((s, idx) => studSel.innerHTML += `<option value="${idx}">${s.first_name} ${s.last_name}</option>`);
+    clearFormFields();
+  }
+
+  function loadStudentDetails() {
+    const idx = document.getElementById('studentSelect').value;
+    if (idx === "") {
+      clearFormFields();
+      return;
+    }
+    const cls = document.getElementById('classSelect').value;
+    const sec = document.getElementById('sectionSelect').value;
+    const filtered = studentDataCache.filter(s => String(s.class) === cls && String(s.section) === sec);
+    
+    currentStudent = filtered[idx];
+    document.getElementById('rollNo').value = currentStudent.roll_no || "";
+    document.getElementById('mobileInput').value = currentStudent.mobile_no || "";
+    document.getElementById('emailInput').value = currentStudent.email_id || "";
+  }
+
+  function clearFormFields() {
+    currentStudent = null;
+    document.getElementById('rollNo').value = "";
+    document.getElementById('mobileInput').value = "";
+    document.getElementById('emailInput').value = "";
+    hideErrors();
+  }
+
+  function hideErrors() {
+    document.getElementById('rollError').style.display = 'none';
+    document.getElementById('mobileError').style.display = 'none';
+    document.getElementById('emailError').style.display = 'none';
+  }
+
+  function validateInputs(rollNo, mobile, email) {
+    let isValid = true;
+    hideErrors();
+
+    if (!currentStudent) {
+      alert("Please select Class, Section, and Student first.");
+      return false;
+    }
+
+    // Roll No Check: Must exist, be numeric, and be > 0
+    const parsedRoll = Number(rollNo);
+    if (!rollNo || rollNo.trim() === "" || isNaN(parsedRoll) || parsedRoll <= 0 || !Number.isInteger(parsedRoll)) {
+      document.getElementById('rollError').style.display = 'block';
+      isValid = false;
+    }
+
+    // Mobile Number Check: Exactly 10 digits starting with 6-9
+    const mobileRegex = /^[6-9]\d{9}$/;
+    if (!mobileRegex.test(mobile.trim())) {
+      document.getElementById('mobileError').style.display = 'block';
+      isValid = false;
+    }
+
+    // Email Pattern Check
+    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+    if (!emailRegex.test(email.trim())) {
+      document.getElementById('emailError').style.display = 'block';
+      isValid = false;
+    }
+
+    return isValid;
+  }
+
+  async function submitUpdate() {
+    const rollNo = document.getElementById('rollNo').value;
+    const mobile = document.getElementById('mobileInput').value;
+    const email = document.getElementById('emailInput').value;
+
+    if (!validateInputs(rollNo, mobile, email)) {
+      return;
+    }
+
+    const btn = document.getElementById('updateBtn');
+    const statusMsg = document.getElementById('statusMsg');
+    
+    btn.disabled = true;
+    btn.textContent = "Updating...";
+    statusMsg.style.color = "#007bff";
+    statusMsg.textContent = "Saving to Google Drive database...";
+
+    const payload = {
+      action: "update_record",
+      studentData: {
+        first_name: currentStudent.first_name,
+        last_name: currentStudent.last_name,
+        class: currentStudent.class,
+        section: currentStudent.section,
+        roll_no: String(Math.floor(Number(rollNo.trim()))),
+        mobile_no: mobile.trim(),
+        email_id: email.trim().toLowerCase()
+      }
+    };
+
+    try {
+      const res = await fetch(SCRIPT_URL, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      
+      if (data.status === 'success') {
+        statusMsg.textContent = "";
+        // Display Flash Modal
+        document.getElementById('flashModal').style.display = 'flex';
+      } else {
+        throw new Error(data.message || "Failed to update record.");
+      }
+    } catch (err) {
+      statusMsg.style.color = "#d93025";
+      statusMsg.textContent = "Error updating record.";
+      alert("Error: " + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Update Database";
+    }
+  }
+
+  // If Yes: Reload page to add more records
+  function handleYes() {
+    location.reload();
+  }
+
+  // If No: Redirect to google.co.in
+  function handleNo() {
+    window.location.href = "https://www.google.co.in";
+  }
+</script>
+
+</body>
+</html>
